@@ -1,0 +1,128 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+GranularProcessor::GranularProcessor()
+    : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                                       .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      state (*this, nullptr, "PARAMS", Params::createLayout()),
+      mod (state)
+{
+    auto get = [this] (const char* id) { return state.getRawParameterValue (id); };
+    mode = get ("mode"); bufferSec = get ("bufferSec"); freeze = get ("freeze"); layers = get ("layers");
+    division = get ("division"); trigger = get ("trigger"); sens = get ("transSens");
+    quantize = get ("quantize"); scale = get ("scale"); root = get ("root"); spatMode = get ("spatMode");
+    filterType = get ("filterType"); filterOn = get ("filterOn"); delayOn = get ("delayOn");
+    fx3Type = get ("fx3Type"); fx3On = get ("fx3On");
+}
+
+bool GranularProcessor::isBusesLayoutSupported (const BusesLayout& l) const
+{
+    const auto out = l.getMainOutputChannelSet();
+    const auto in = l.getMainInputChannelSet();
+    return (out == juce::AudioChannelSet::stereo() && (in == out || in == juce::AudioChannelSet::mono()))
+        || (out == juce::AudioChannelSet::mono() && in == out);
+}
+
+void GranularProcessor::prepareToPlay (double sampleRate, int)
+{
+    hostRate = sampleRate;
+    engine.prepare (sampleRate);
+    mod.prepare (sampleRate);
+    fx.prepare (sampleRate, chunk);
+    mix.reset (sampleRate, 0.02);
+    gain.reset (sampleRate, 0.02);
+    mix.setCurrentAndTargetValue (raw (state.getRawParameterValue ("mix")));
+    gain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (raw (state.getRawParameterValue ("output"))));
+}
+
+void GranularProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const int total = buffer.getNumSamples();
+    const int numIn = getTotalNumInputChannels(), numOut = getTotalNumOutputChannels();
+    if (total == 0 || numOut == 0) return;
+
+    Transport transport;
+    if (auto* head = getPlayHead())
+        if (auto pos = head->getPosition())
+        {
+            if (auto bpm = pos->getBpm()) transport.bpm = juce::jmax (20.0, *bpm);
+            if (auto ppq = pos->getPpqPosition()) { transport.ppq = *ppq; transport.playing = pos->getIsPlaying(); }
+        }
+
+    float peak = 0.0f;
+    float inL[chunk], inR[chunk], wetL[chunk], wetR[chunk];
+
+    for (int start = 0; start < total; start += chunk)
+    {
+        const int n = juce::jmin (chunk, total - start);
+        juce::FloatVectorOperations::copy (inL, buffer.getReadPointer (0, start), n);
+        juce::FloatVectorOperations::copy (inR, buffer.getReadPointer (numIn > 1 ? 1 : 0, start), n);
+        mod.update (inL, inR, n);
+
+        GrainParams g;
+        g.mode = (int) raw (mode);
+        g.bufferSec = raw (bufferSec);
+        g.position = mod.get (Dest::position);       g.sizeMs = mod.get (Dest::size);
+        g.density = mod.get (Dest::density);         g.coarse = mod.get (Dest::coarse);
+        g.fine = mod.get (Dest::fine);               g.sprayPos = mod.get (Dest::sprayPos);
+        g.sprayPitch = mod.get (Dest::sprayPitch);   g.sprayPan = mod.get (Dest::sprayPan);
+        g.pan = mod.get (Dest::pan);                 g.gain = mod.get (Dest::grainGain);
+        g.shape = mod.get (Dest::shape);             g.detuneCents = mod.get (Dest::detune);
+        g.layerOffsetMs = mod.get (Dest::layerOffset);
+        g.spatRate = mod.get (Dest::spatRate);       g.spatDepth = mod.get (Dest::spatDepth);
+        g.freezeStart = mod.get (Dest::freezeStart); g.freezeEnd = mod.get (Dest::freezeEnd);
+        g.quantize = raw (quantize) > 0.5f;
+        g.scale = (int) raw (scale);                 g.root = (int) raw (root);
+        g.freeze = raw (freeze) > 0.5f;
+        g.layers = (int) raw (layers);
+        g.division = (int) raw (division);           g.trigger = (int) raw (trigger);
+        g.transientSens = raw (sens);
+        g.spatMode = (int) raw (spatMode);
+
+        Transport t = transport;
+        t.ppq += start * t.bpm / (60.0 * hostRate);
+        engine.process (inL, inR, wetL, wetR, n, g, t);
+
+        FxParams f;
+        f.filterType = (int) raw (filterType);  f.fx3Type = (int) raw (fx3Type);
+        f.filterOn = raw (filterOn) > 0.5f;     f.delayOn = raw (delayOn) > 0.5f;  f.fx3On = raw (fx3On) > 0.5f;
+        f.cutoff = mod.get (Dest::cutoff);      f.reso = mod.get (Dest::reso);     f.filterMix = mod.get (Dest::filterMix);
+        f.delayMs = mod.get (Dest::delayTime);  f.feedback = mod.get (Dest::delayFb); f.delayMix = mod.get (Dest::delayMix);
+        f.amount = mod.get (Dest::fx3Amount);   f.tone = mod.get (Dest::fx3Tone);  f.fx3Mix = mod.get (Dest::fx3Mix);
+        fx.process (wetL, wetR, n, f);
+
+        mix.setTargetValue (mod.get (Dest::mix));
+        gain.setTargetValue (juce::Decibels::decibelsToGain (mod.get (Dest::output)));
+
+        float* outL = buffer.getWritePointer (0, start);
+        float* outR = numOut > 1 ? buffer.getWritePointer (1, start) : nullptr;
+        for (int i = 0; i < n; ++i)
+        {
+            const float m = mix.getNextValue(), v = gain.getNextValue();
+            const float l = (inL[i] + m * (wetL[i] - inL[i])) * v;
+            const float r = (inR[i] + m * (wetR[i] - inR[i])) * v;
+            if (outR != nullptr) { outL[i] = l; outR[i] = r; }
+            else                   outL[i] = 0.5f * (l + r);
+            peak = juce::jmax (peak, std::abs (l), std::abs (r));
+        }
+    }
+    level.store (peak, std::memory_order_relaxed);
+}
+
+void GranularProcessor::getStateInformation (juce::MemoryBlock& dest)
+{
+    if (auto xml = state.copyState().createXml())
+        copyXmlToBinary (*xml, dest);
+}
+
+void GranularProcessor::setStateInformation (const void* data, int size)
+{
+    if (auto xml = getXmlFromBinary (data, size))
+        if (xml->hasTagName (state.state.getType()))
+            state.replaceState (juce::ValueTree::fromXml (*xml));
+}
+
+juce::AudioProcessorEditor* GranularProcessor::createEditor() { return new GranularEditor (*this); }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new GranularProcessor(); }
