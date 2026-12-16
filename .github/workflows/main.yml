@@ -1,0 +1,64 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, args: "" }
+          - { name: macOS,   os: macos-latest,   args: '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0' }
+          - { name: Linux,   os: ubuntu-latest,  args: "" }
+    env:
+      CL: /utf-8   # MSVC: fuentes en UTF-8 (lo ignoran macOS y Linux)
+
+    steps:
+      - uses: actions/checkout@CHECKOUT
+
+      - name: Dependencias de Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxext-dev libxi-dev \
+            libxinerama-dev libxrandr-dev libxcursor-dev libfreetype-dev \
+            libfontconfig1-dev libgl1-mesa-dev
+
+      - name: Configurar
+        shell: bash
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON ${{ matrix.args && format('"{0}"', matrix.args) || '' }}
+
+      - name: Compilar
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Pruebas
+        shell: bash
+        run: |
+          exe=$(find build/EngineTests_artefacts -type f \( -name EngineTests -o -name EngineTests.exe \) | head -n 1)
+          "$exe"
+
+      - name: Empaquetar
+        shell: bash
+        run: |
+          mkdir dist
+          src=$(echo build/*_artefacts/Release | tr ' ' '\n' | grep -v EngineTests)
+          for f in VST3 AU Standalone; do
+            if [ -d "$src/$f" ]; then cp -R "$src/$f" dist/; fi
+          done
+          cd dist
+          # tar conserva permisos de los bundles; en Windows se sube la carpeta tal cual
+          if [ "$RUNNER_OS" != "Windows" ]; then tar -czf ../plugin.tar.gz .; rm -rf ./*; mv ../plugin.tar.gz .; fi
+
+      - uses: actions/upload-artifact@UPLOAD
+        with:
+          name: plugin-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
