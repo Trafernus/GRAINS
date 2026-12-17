@@ -32,9 +32,26 @@ jobs:
             libxinerama-dev libxrandr-dev libxcursor-dev libfreetype-dev \
             libfontconfig1-dev libgl1-mesa-dev
 
+      - name: Localizar proyecto
+        shell: bash
+        run: |
+          buscar() { find . -name CMakeLists.txt -not -path './build/*' -not -path '*/JUCE/*' | awk '{ print length, $0 }' | sort -n | head -n 1 | cut -d' ' -f2-; }
+          f=$(buscar)
+          if [ -z "$f" ]; then
+            z=$(find . -name '*.zip' | head -n 1)
+            if [ -n "$z" ]; then unzip -q -o "$z" -d proyecto; f=$(buscar); fi
+          fi
+          if [ -z "$f" ]; then
+            echo "::error::No hay CMakeLists.txt ni ZIP del proyecto en el repositorio. Archivos encontrados:"
+            git ls-files
+            exit 1
+          fi
+          echo "PROJECT=$(dirname "$f")" >> "$GITHUB_ENV"
+          echo "Proyecto en: $(dirname "$f")"
+
       - name: Configurar
         shell: bash
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON ${{ matrix.args }}
+        run: cmake -S "$PROJECT" -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON ${{ matrix.args }}
 
       - name: Compilar
         run: cmake --build build --config Release --parallel 4
