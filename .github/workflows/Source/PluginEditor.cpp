@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "Presets.h"
 
 namespace
 {
@@ -22,6 +23,8 @@ namespace
             { "quantize", "Ajusta el pitch a la escala" },
             { "scale", "Escala de cuantización" }, { "root", "Tónica" },
             { "spatMode", "Trayectoria de paneo de los granos" },
+            { "delaySync", "Sincroniza el delay al tempo" },
+            { "delayDiv", "División del delay (con Delay Sync)" },
             { "envAttack", "Ataque del seguidor de envolvente" },
             { "envRelease", "Caída del seguidor de envolvente" },
             { "envGain", "Ganancia del seguidor de envolvente" } };
@@ -160,7 +163,7 @@ ParamPanel::ParamPanel (juce::AudioProcessorValueTreeState& s)
 {
     juce::StringArray ids { "mode", "bufferSec", "freeze", "layers", "division", "trigger", "transSens",
                             "quantize", "scale", "root", "spatMode", "filterType", "filterOn",
-                            "delayOn", "fx3Type", "fx3On", "envAttack", "envRelease", "envGain" };
+                            "delayOn", "delaySync", "delayDiv", "fx3Type", "fx3On", "envAttack", "envRelease", "envGain" };
     for (int d = 0; d < Dest::count; ++d) ids.add (destInfo (d).id);
 
     for (auto& id : ids)
@@ -220,6 +223,29 @@ GranularEditor::GranularEditor (GranularProcessor& p)
     }
     advancedButton.setTooltip (utf8 ("Todos los parámetros"));
     matrixButton.setTooltip (utf8 ("Macros, envolvente y LFO por parámetro"));
+    presetBox.setTextWhenNothingSelected ("Preset");
+    presetBox.onChange = [this] { choosePreset(); };
+    addAndMakeVisible (presetBox);
+    auto step = [this] (int delta)
+    {
+        const int n = presetBox.getNumItems();
+        presetBox.setSelectedItemIndex ((juce::jmax (0, presetBox.getSelectedItemIndex()) + delta + n) % n);
+    };
+    prevButton.onClick = [step] { step (-1); };
+    nextButton.onClick = [step] { step (1); };
+    saveButton.onClick = [this] { savePreset(); };
+    randomButton.onClick = [this]
+    {
+        Presets::randomize (processor.state);
+        presetBox.setSelectedId (0, juce::dontSendNotification);
+        presetBox.setTextWhenNothingSelected ("Random");
+    };
+    saveButton.setTooltip ("Guardar preset de usuario");
+    randomButton.setTooltip (utf8 ("Sonido aleatorio"));
+    for (auto* b : { &prevButton, &nextButton, &saveButton, &randomButton })
+        addAndMakeVisible (*b);
+    refreshPresets();
+
     addAndMakeVisible (waveform);
     addChildComponent (viewport);
     viewport.setScrollBarsShown (true, false);
@@ -230,14 +256,57 @@ GranularEditor::GranularEditor (GranularProcessor& p)
             addAndMakeVisible (list.add (new ParamControl (p.state, id, tipFor (id))));
     };
     make (top,    { "mode", "freeze", "quantize", "scale", "root", "division" });
-    make (knobs,  { "position", "size", "density", "coarse", "mix", "output" });
+    make (knobs,  { "position", "size", "density", "coarse", "reverse", "probability",
+                    "octave", "feedback", "mix", "output" });
     make (macros, { "macro1", "macro2", "macro3", "macro4" });
 
-    setSize (940, 620);
+    setSize (940, 660);
     startTimerHz (30);
 }
 
 GranularEditor::~GranularEditor() { setLookAndFeel (nullptr); }
+
+void GranularEditor::refreshPresets()
+{
+    presetBox.clear (juce::dontSendNotification);
+    int id = 1;
+    for (auto& p : Presets::factory())
+        presetBox.addItem (p.name, id++);
+
+    userPresets = Presets::userFolder().findChildFiles (juce::File::findFiles, false, "*.xml");
+    userPresets.sort();
+    if (! userPresets.isEmpty()) presetBox.addSeparator();
+    for (int i = 0; i < userPresets.size(); ++i)
+        presetBox.addItem (userPresets[i].getFileNameWithoutExtension(), 1000 + i);
+
+    // Muestra el nombre guardado en el proyecto sin volver a cargarlo
+    const auto current = processor.state.state.getProperty ("presetName").toString();
+    for (int i = 0; i < presetBox.getNumItems(); ++i)
+        if (presetBox.getItemText (i) == current)
+            presetBox.setSelectedItemIndex (i, juce::dontSendNotification);
+}
+
+void GranularEditor::choosePreset()
+{
+    const int id = presetBox.getSelectedId();
+    if (id >= 1000)   Presets::load (processor.state, userPresets[id - 1000]);
+    else if (id > 0)  Presets::loadFactory (processor.state, id - 1);
+}
+
+void GranularEditor::savePreset()
+{
+    Presets::userFolder().createDirectory();
+    chooser = std::make_unique<juce::FileChooser> ("Guardar preset",
+                  Presets::userFolder().getChildFile ("Mi preset.xml"), "*.xml");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                          | juce::FileBrowserComponent::warnAboutOverwriting,
+        [safe = juce::Component::SafePointer<GranularEditor> (this)] (const juce::FileChooser& fc)
+        {
+            if (safe == nullptr || fc.getResult() == juce::File()) return;
+            Presets::save (safe->processor.state, fc.getResult().withFileExtension ("xml"));
+            safe->refreshPresets();
+        });
+}
 
 void GranularEditor::updateView()
 {
@@ -281,11 +350,19 @@ void GranularEditor::resized()
     advancedButton.setBounds (header.removeFromRight (110));
     meterArea = header.removeFromRight (220).reduced (10, 11);
     r.removeFromTop (8);
+    auto bar = r.removeFromTop (28);
+    prevButton.setBounds (bar.removeFromLeft (32));
+    presetBox.setBounds (bar.removeFromLeft (300).reduced (4, 0));
+    nextButton.setBounds (bar.removeFromLeft (32));
+    bar.removeFromLeft (12);
+    saveButton.setBounds (bar.removeFromLeft (80));
+    bar.removeFromLeft (8);
+    randomButton.setBounds (bar.removeFromLeft (90));
+    r.removeFromTop (8);
 
     viewport.setBounds (r);
     const int inner = r.getWidth() - viewport.getScrollBarThickness();
-    const int total = 19 + Dest::count;
-    panel.setSize (inner, ((total + 7) / 8) * 90);
+    panel.setSize (inner, panel.rows() * 90);
     matrix.setSize (inner, ModMatrix::headerH + Dest::count * ModMatrix::rowH);
 
     auto row = [] (juce::Rectangle<int> area, juce::OwnedArray<ParamControl>& list)

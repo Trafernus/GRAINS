@@ -1,5 +1,10 @@
 # Haunted Grains (VST3 / AU / Standalone)
 
+## Novedades v0.2
+- 16 presets de fábrica, presets de usuario (Save) y botón Random.
+- Reverse, Probability, Octave Up y Grain Feedback (modulables en la matriz).
+- Delay sincronizado al tempo: `delaySync` (def. off) y `delayDiv` (def. 1/8D).
+
 ## Arquitectura
 ```
 in -> Modulation (bloques de 32 muestras: macros + envolvente + LFO)
@@ -73,7 +78,7 @@ in -> Modulation (bloques de 32 muestras: macros + envolvente + LFO)
 | `output` | -24 … 12 | 0 |
 
 ### Modulación
-Cada parámetro continuo, desde `position` hasta `output` (28), tiene además:
+Cada parámetro continuo, desde `position` hasta `output` (32), tiene además:
 
 | Sufijo | Rango | Default |
 |---|---|---|
@@ -126,5 +131,3 @@ Manuales en el DAW:
 ## Límites de esta v0.1
 - Cambiar el sample rate vacía el buffer.
 - El audio del buffer y del freeze no se guarda con el proyecto.
-- Delay Time está en ms, sin sincronía al tempo.
-- No hay sistema de presets propio (usa los del DAW).

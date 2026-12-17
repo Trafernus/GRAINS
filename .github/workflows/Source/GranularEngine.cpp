@@ -21,6 +21,7 @@ void GranularEngine::reset()
     writeRamp = 1.0f; wasFrozen = false; runningPeak = 0;
     fastEnv = slowEnv = 0; onsetCount = onsetWrite = 0;
     spawned = 0;
+    lastOut[0] = lastOut[1] = 0;
     spatial.reset();
 }
 
@@ -70,8 +71,9 @@ void GranularEngine::process (const float* inL, const float* inR, float* outL, f
         if (! p.freeze)
         {
             writeRamp = juce::jmin (1.0f, writeRamp + 1.0f / 512.0f);
-            ringL[head] += writeRamp * (l - ringL[head]);
-            ringR[head] += writeRamp * (r - ringR[head]);
+            // tanh limita la realimentación para que no se dispare
+            ringL[head] += writeRamp * (l + p.feedback * std::tanh (lastOut[0]) - ringL[head]);
+            ringR[head] += writeRamp * (r + p.feedback * std::tanh (lastOut[1]) - ringR[head]);
 
             if (head % binSize == 0) runningPeak = 0.0f;
             runningPeak = juce::jmax (runningPeak, std::abs (ringL[head]), std::abs (ringR[head]));
@@ -127,8 +129,8 @@ void GranularEngine::process (const float* inL, const float* inR, float* outL, f
         for (auto& g : grains)
             if (g.active) g.process (view, window, sumL, sumR);
 
-        outL[i] = sumL;
-        outR[i] = sumR;
+        outL[i] = lastOut[0] = sumL;
+        outR[i] = lastOut[1] = sumR;
 
         if (! p.freeze) head = (head + 1) % capacity;
         ++clock;
@@ -148,6 +150,8 @@ void GranularEngine::trigger (const GrainParams& p, const Transport& t)
     const float overlap = p.mode == 2 ? 1.0f
                         : p.density * (p.mode == 1 ? 2.0f : 1.0f) * (float) (sizeSamples / sr);
     const float norm = p.gain / std::sqrt ((float) layers * juce::jmax (1.0f, overlap * 0.5f));
+    if (rng.nextFloat() >= p.probability) return;
+
     auto bipolar = [this] { return rng.nextFloat() * 2.0f - 1.0f; };
 
     for (int layer = 0; layer < layers; ++layer)
@@ -162,9 +166,13 @@ void GranularEngine::trigger (const GrainParams& p, const Transport& t)
         if (p.quantize) semis = Quantizer::quantize (semis, p.scale, p.root);
         const float spread = layers > 1 ? 2.0f * (float) layer / (float) (layers - 1) - 1.0f : 0.0f;
         semis += (p.fine + spread * p.detuneCents) / 100.0f;
-        const double rate = std::pow (2.0, juce::jlimit (-36.0f, 36.0f, semis) / 12.0);
+        if (rng.nextFloat() < p.octave) semis += 12.0f;
+        const double speed = std::pow (2.0, juce::jlimit (-36.0f, 36.0f, semis) / 12.0);
+        const bool backwards = rng.nextFloat() < p.reverse;
+        const double rate = backwards ? -speed : speed;
 
         double length = juce::jmax (32.0, sizeSamples);
+        if (backwards) length = juce::jmin (length, 7.0 * sr / (1.0 + speed)); // cabe en el margen
         float pos = juce::jlimit (0.0f, 1.0f, p.position + p.sprayPos * bipolar());
         const double layerShift = layer * p.layerOffsetMs * 0.001 * sr;
 
@@ -208,6 +216,9 @@ void GranularEngine::trigger (const GrainParams& p, const Transport& t)
                 delay = (double) (clock - onsets[(size_t) ((onsetWrite + 15 - back) % 16)]) + 0.003 * sr;
                 delay = juce::jmin (delay, W);
             }
+
+            if (backwards && p.mode == 2 && p.trigger == 1) // invierte el mismo corte
+                delay -= length * speed;
 
             delay = juce::jlimit (minDelay, juce::jmax (minDelay, W), delay);
             g->start = head - delay;

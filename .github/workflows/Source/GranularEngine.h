@@ -21,6 +21,7 @@ struct GrainParams
     int division = 4, trigger = 0; // trigger: 0 Grid, 1 Transient
     float transientSens = 0.5f;
     int spatMode = 0;
+    float reverse = 0, probability = 1, octave = 0, feedback = 0;
     float spatRate = 0.5f, spatDepth = 0.5f;
 };
 
@@ -69,6 +70,7 @@ private:
     bool wasFrozen = false;
     float writeRamp = 1.0f, runningPeak = 0.0f;
 
+    float lastOut[2] {};
     float fastEnv = 0, slowEnv = 0;
     std::array<long long, 16> onsets {};
     int onsetCount = 0, onsetWrite = 0;

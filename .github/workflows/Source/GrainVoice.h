@@ -74,7 +74,10 @@ struct GrainVoice
 
         offset += rate;
         if (loopLen > 0.0)
+        {
             while (offset >= loopLen) offset -= loopLen;
+            while (offset < 0.0)      offset += loopLen;
+        }
 
         fade -= fadeStep;
         if (++age >= length || fade <= 0.0f)

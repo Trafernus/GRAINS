@@ -19,8 +19,8 @@ if(APPLE)
 endif()
 
 juce_add_plugin(GranularFX
-  PRODUCT_NAME "GRAINS"
-  COMPANY_NAME "DJAMP TOOLS V1"
+  PRODUCT_NAME "Haunted Grains"
+  COMPANY_NAME "Haunted House Music"
   PLUGIN_MANUFACTURER_CODE Hhmu
   PLUGIN_CODE Hgrn
   FORMATS ${FORMATS}

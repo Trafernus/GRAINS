@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <atomic>
 #include "../Source/PluginProcessor.h"
+#include "../Source/Presets.h"
 
 // En Linux/glibc contamos cada malloc hecho dentro de processBlock
 #if defined(__GLIBC__)
@@ -139,6 +140,33 @@ int main (int argc, char**)
         juce::MemoryBlock state; p.getStateInformation (state);
         GranularProcessor q; q.setStateInformation (state.getData(), (int) state.getSize());
         check (q.state.getRawParameterValue ("layers")->load() == 8.0f, "guardar/restaurar estado");
+    }
+
+    {
+        int bad = 0;
+        for (int i = 0; i < (int) Presets::factory().size(); ++i)
+        {
+            GranularProcessor p; FakeHead head; p.setPlayHead (&head); p.prepareToPlay (48000, 480);
+            Presets::loadFactory (p.state, i);
+            for (auto& v : Presets::factory()[(size_t) i].values)
+                if (p.state.getParameter (v.id) == nullptr) ++bad;
+            const double rms = run (p, 48000, 480, 5.0, true, &head);
+            if (rms < 0.003) { std::printf ("      preset %s rms=%f\n", Presets::factory()[(size_t) i].name, rms); ++bad; }
+        }
+        check (bad == 0, "todos los presets de fabrica suenan");
+
+        GranularProcessor p; p.prepareToPlay (48000, 512);
+        set (p, "feedback", 0.95f); set (p, "reverse", 1); set (p, "octave", 1); set (p, "density", 100); set (p, "mix", 1);
+        check (run (p, 48000, 512, 20.0, true) >= 0, "reverse + octava + feedback estable");
+        set (p, "freeze", 1);
+        check (run (p, 48000, 512, 5.0, false) > 0.003, "reverse dentro de freeze");
+
+        auto file = juce::File::createTempFile (".xml");
+        set (p, "reverse", 0.5f); Presets::save (p.state, file);
+        GranularProcessor q;
+        check (Presets::load (q.state, file) && std::abs (q.state.getRawParameterValue ("reverse")->load() - 0.5f) < 0.001f,
+               "guardar y cargar preset de usuario");
+        file.deleteFile();
     }
 
     std::printf ("      mallocs en processBlock: %d\n", allocations.load());

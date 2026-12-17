@@ -38,6 +38,7 @@ class ParamPanel : public juce::Component
 public:
     explicit ParamPanel (juce::AudioProcessorValueTreeState&);
     void resized() override;
+    int rows() const { return (controls.size() + 7) / 8; }
 private:
     juce::OwnedArray<ParamControl> controls;
 };
@@ -64,11 +65,18 @@ public:
 private:
     void timerCallback() override;
     void updateView();
+    void refreshPresets();
+    void choosePreset();
+    void savePreset();
 
     GranularProcessor& processor;
     juce::LookAndFeel_V4 look;
     juce::TooltipWindow tooltips { this, 500 };
     juce::TextButton advancedButton { "Advanced" }, matrixButton { "Mod Matrix" };
+    juce::ComboBox presetBox;
+    juce::TextButton prevButton { "<" }, nextButton { ">" }, saveButton { "Save" }, randomButton { "Random" };
+    juce::Array<juce::File> userPresets;
+    std::unique_ptr<juce::FileChooser> chooser;
     WaveformView waveform;
     juce::OwnedArray<ParamControl> top, knobs, macros;
     ParamPanel panel;

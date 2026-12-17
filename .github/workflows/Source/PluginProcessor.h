@@ -44,5 +44,5 @@ private:
     juce::SmoothedValue<float> mix, gain;
 
     std::atomic<float> *mode, *bufferSec, *freeze, *layers, *division, *trigger, *sens,
-        *quantize, *scale, *root, *spatMode, *filterType, *filterOn, *delayOn, *fx3Type, *fx3On;
+        *quantize, *scale, *root, *spatMode, *filterType, *filterOn, *delayOn, *fx3Type, *fx3On, *delaySync, *delayDiv;
 };

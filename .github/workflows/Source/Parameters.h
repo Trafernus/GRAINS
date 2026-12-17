@@ -30,7 +30,11 @@
  X(fx3Tone,      "Damp / Tone",    0,    1,     0.5f,  0,    "",   "Amortiguación de reverb o brillo del drive") \
  X(fx3Mix,       "FX3 Mix",        0,    1,     0,     0,    "",   "Mezcla de reverb/drive") \
  X(mix,          "Dry/Wet",        0,    1,     0.5f,  0,    "",   "Mezcla entre señal original y procesada") \
- X(output,       "Output",         -24,  12,    0,     0,    "dB", "Ganancia de salida")
+ X(output,       "Output",         -24,  12,    0,     0,    "dB", "Ganancia de salida") \
+ X(reverse,      "Reverse",        0,    1,     0,     0,    "",   "Probabilidad de que un grano suene al revés") \
+ X(probability,  "Probability",    0,    1,     1,     0,    "",   "Probabilidad de que cada disparo suene") \
+ X(octave,       "Octave Up",      0,    1,     0,     0,    "",   "Probabilidad de subir un grano una octava") \
+ X(feedback,     "Grain Feedback", 0,    0.95f, 0,     0,    "",   "Reinyecta la nube al buffer")
 
 namespace Dest
 {

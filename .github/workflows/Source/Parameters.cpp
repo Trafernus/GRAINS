@@ -53,6 +53,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout Params::createLayout()
     addChoice ("filterType", "Filter Type", { "Low-pass", "High-pass", "Band-pass" }, 0);
     addBool ("filterOn", "Filter On", true);
     addBool ("delayOn", "Delay On", true);
+    addBool ("delaySync", "Delay Sync", false);
+    addChoice ("delayDiv", "Delay Div", { "1/4D", "1/4", "1/4T", "1/8D", "1/8", "1/8T",
+                                          "1/16D", "1/16", "1/16T", "1/32D", "1/32", "1/32T" }, 3);
     addChoice ("fx3Type", "FX3 Type", { "Reverb", "Drive" }, 0);
     addBool ("fx3On", "FX3 On", true);
 

@@ -13,6 +13,7 @@ GranularProcessor::GranularProcessor()
     quantize = get ("quantize"); scale = get ("scale"); root = get ("root"); spatMode = get ("spatMode");
     filterType = get ("filterType"); filterOn = get ("filterOn"); delayOn = get ("delayOn");
     fx3Type = get ("fx3Type"); fx3On = get ("fx3On");
+    delaySync = get ("delaySync"); delayDiv = get ("delayDiv");
 }
 
 bool GranularProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -82,6 +83,8 @@ void GranularProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
         Transport t = transport;
         t.ppq += start * t.bpm / (60.0 * hostRate);
+        g.reverse = mod.get (Dest::reverse);         g.probability = mod.get (Dest::probability);
+        g.octave = mod.get (Dest::octave);           g.feedback = mod.get (Dest::feedback);
         engine.process (inL, inR, wetL, wetR, n, g, t);
 
         FxParams f;
@@ -90,6 +93,8 @@ void GranularProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         f.cutoff = mod.get (Dest::cutoff);      f.reso = mod.get (Dest::reso);     f.filterMix = mod.get (Dest::filterMix);
         f.delayMs = mod.get (Dest::delayTime);  f.feedback = mod.get (Dest::delayFb); f.delayMix = mod.get (Dest::delayMix);
         f.amount = mod.get (Dest::fx3Amount);   f.tone = mod.get (Dest::fx3Tone);  f.fx3Mix = mod.get (Dest::fx3Mix);
+        if (raw (delaySync) > 0.5f)
+            f.delayMs = (float) juce::jmin (2000.0, GranularEngine::divisionInQuarters ((int) raw (delayDiv)) * 60000.0 / t.bpm);
         fx.process (wetL, wetR, n, f);
 
         mix.setTargetValue (mod.get (Dest::mix));
