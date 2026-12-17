@@ -18,8 +18,6 @@ jobs:
           - { name: Windows, os: windows-latest, args: "" }
           - { name: macOS,   os: macos-latest,   args: '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0' }
           - { name: Linux,   os: ubuntu-latest,  args: "" }
-    env:
-      CL: /utf-8   # MSVC: fuentes en UTF-8 (lo ignoran macOS y Linux)
 
     steps:
       - uses: actions/checkout@v7
@@ -53,7 +51,14 @@ jobs:
         shell: bash
         run: cmake -S "$PROJECT" -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON ${{ matrix.args }}
 
+      - name: Diagnóstico si falla la configuración
+        if: failure()
+        shell: bash
+        run: tail -n 80 build/CMakeFiles/CMakeConfigureLog.yaml 2>/dev/null || true
+
       - name: Compilar
+        env:
+          CL: -utf-8   # solo MSVC. Con guion: Git Bash convierte "/utf-8" en una ruta
         run: cmake --build build --config Release --parallel 4
 
       - name: Pruebas
