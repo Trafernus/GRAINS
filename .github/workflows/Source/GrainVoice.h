@@ -50,6 +50,7 @@ struct GrainVoice
     float gainL = 0.0f, gainR = 0.0f;
     float invHalfAlpha = 2.0f; // 1 / (alpha/2); alpha=1 -> Hann
     float fade = 1.0f, fadeStep = 0.0f;
+    float pan = 0.0f, semis = 0.0f; // solo para mostrar en la UI
 
     double readPosition() const { return start + offset; }
 

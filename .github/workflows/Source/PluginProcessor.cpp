@@ -85,6 +85,7 @@ void GranularProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         t.ppq += start * t.bpm / (60.0 * hostRate);
         g.reverse = mod.get (Dest::reverse);         g.probability = mod.get (Dest::probability);
         g.octave = mod.get (Dest::octave);           g.feedback = mod.get (Dest::feedback);
+        g.scan = mod.get (Dest::scan);
         engine.process (inL, inR, wetL, wetR, n, g, t);
 
         FxParams f;
@@ -96,6 +97,9 @@ void GranularProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         if (raw (delaySync) > 0.5f)
             f.delayMs = (float) juce::jmin (2000.0, GranularEngine::divisionInQuarters ((int) raw (delayDiv)) * 60000.0 / t.bpm);
         fx.process (wetL, wetR, n, f);
+
+        for (int d = 0; d < Dest::count; ++d)
+            modOut[(size_t) d].store (mod.get ((Dest::ID) d), std::memory_order_relaxed);
 
         mix.setTargetValue (mod.get (Dest::mix));
         gain.setTargetValue (juce::Decibels::decibelsToGain (mod.get (Dest::output)));
@@ -128,6 +132,6 @@ void GranularProcessor::setStateInformation (const void* data, int size)
             state.replaceState (juce::ValueTree::fromXml (*xml));
 }
 
-juce::AudioProcessorEditor* GranularProcessor::createEditor() { return new GranularEditor (*this); }
+
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new GranularProcessor(); }

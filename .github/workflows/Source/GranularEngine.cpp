@@ -16,7 +16,8 @@ void GranularEngine::reset()
     ring.clear();
     for (int i = 0; i < numBins; ++i) bins[(size_t) i] = 0.0f;
     for (auto& g : grains)  g.active = false;
-    for (auto& m : markers) m = -1.0f;
+    for (auto& m : infos) m.x = -1.0f;
+    scanPos = 0.0;
     head = 0; clock = 0; untilNext = 0; lastStep = -1;
     writeRamp = 1.0f; wasFrozen = false; runningPeak = 0;
     fastEnv = slowEnv = 0; onsetCount = onsetWrite = 0;
@@ -136,6 +137,9 @@ void GranularEngine::process (const float* inL, const float* inR, float* outL, f
         ++clock;
     }
 
+    scanPos += p.scan * 0.25 * numSamples / sr; // 1.0 = recorre el 25% del buffer por segundo
+    scanPos -= std::floor (scanPos);
+    effPos = juce::jlimit (0.0f, 1.0f, (float) std::fmod (p.position + scanPos, 1.0));
     spatial.advance (numSamples, sr, p.spatRate);
     uiHead = head;
     uiWindow = (int) (p.bufferSec * sr);
@@ -173,7 +177,8 @@ void GranularEngine::trigger (const GrainParams& p, const Transport& t)
 
         double length = juce::jmax (32.0, sizeSamples);
         if (backwards) length = juce::jmin (length, 7.0 * sr / (1.0 + speed)); // cabe en el margen
-        float pos = juce::jlimit (0.0f, 1.0f, p.position + p.sprayPos * bipolar());
+        const float basePos = (float) std::fmod (p.position + scanPos, 1.0);
+        float pos = juce::jlimit (0.0f, 1.0f, basePos + p.sprayPos * bipolar());
         const double layerShift = layer * p.layerOffsetMs * 0.001 * sr;
 
         g->loopLen = 0.0;
@@ -229,6 +234,8 @@ void GranularEngine::trigger (const GrainParams& p, const Transport& t)
         g->gainL = norm * sp.gain * std::cos (angle) * juce::MathConstants<float>::sqrt2;
         g->gainR = norm * sp.gain * std::sin (angle) * juce::MathConstants<float>::sqrt2;
         g->rate = rate;
+        g->pan = sp.pan;
+        g->semis = juce::jlimit (-36.0f, 36.0f, semis);
         g->age = 0;
         g->length = (int) juce::jmax (32.0, length);
         g->invHalfAlpha = 2.0f / juce::jlimit (0.02f, 1.0f, p.shape);
@@ -244,14 +251,17 @@ void GranularEngine::publishMarkers()
     const double W = juce::jmax (1, uiWindow.load());
     for (size_t i = 0; i < grains.size(); ++i)
     {
-        float x = -1.0f;
-        if (grains[i].active)
-        {
-            double behind = std::fmod (head - grains[i].readPosition(), (double) capacity);
-            if (behind < 0) behind += capacity;
-            x = (float) juce::jlimit (0.0, 1.0, 1.0 - behind / W);
-        }
-        markers[i].store (x, std::memory_order_relaxed);
+        const auto& g = grains[i];
+        auto& out = infos[i];
+        if (! g.active) { out.x.store (-1.0f, std::memory_order_relaxed); continue; }
+
+        double behind = std::fmod (head - g.readPosition(), (double) capacity);
+        if (behind < 0) behind += capacity;
+        out.x.store ((float) juce::jlimit (0.0, 1.0, 1.0 - behind / W), std::memory_order_relaxed);
+        out.w.store ((float) (g.length / W) * (g.rate < 0.0 ? -1.0f : 1.0f), std::memory_order_relaxed);
+        out.semis.store (g.semis, std::memory_order_relaxed);
+        out.pan.store (g.pan, std::memory_order_relaxed);
+        out.prog.store ((float) g.age / (float) g.length, std::memory_order_relaxed);
     }
 }
 

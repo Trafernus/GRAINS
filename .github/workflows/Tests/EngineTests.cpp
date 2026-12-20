@@ -169,6 +169,23 @@ int main (int argc, char**)
         file.deleteFile();
     }
 
+    {
+        GranularProcessor p; p.prepareToPlay (48000, 480);
+        set (p, "scan", 1.0f); set (p, "mix", 1.0f);
+        run (p, 48000, 480, 0.1, true);
+        const float p0 = p.engine.effectivePosition();
+        run (p, 48000, 480, 1.0, true);
+        const float p1 = p.engine.effectivePosition();
+        std::printf ("      auto-escaneo: %.3f -> %.3f\n", p0, p1);
+        check (std::abs (p1 - p0) > 0.05f, "auto-escaneo mueve el punto de lectura");
+
+        set (p, "scan", 0.0f); set (p, "density", 50);
+        run (p, 48000, 480, 0.5, true);
+        int active = 0;
+        for (int i = 0; i < GranularEngine::maxGrains; ++i) active += p.engine.grainInfo (i).active ? 1 : 0;
+        check (active > 0, "la UI recibe datos de granos activos");
+    }
+
     std::printf ("      mallocs en processBlock: %d\n", allocations.load());
     check (allocations == 0, "sin asignaciones en el hilo de audio");
 

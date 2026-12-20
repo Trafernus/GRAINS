@@ -21,7 +21,7 @@ struct GrainParams
     int division = 4, trigger = 0; // trigger: 0 Grid, 1 Transient
     float transientSens = 0.5f;
     int spatMode = 0;
-    float reverse = 0, probability = 1, octave = 0, feedback = 0;
+    float reverse = 0, probability = 1, octave = 0, feedback = 0, scan = 0;
     float spatRate = 0.5f, spatDepth = 0.5f;
 };
 
@@ -45,7 +45,15 @@ public:
 
     // Lectura segura desde la UI
     float peak (float x) const;               // x: 0 = más antiguo, 1 = más reciente
-    float marker (int i) const { return markers[(size_t) i].load (std::memory_order_relaxed); }
+    struct GrainInfo { bool active; float x, w, semis, pan, progress; }; // w < 0: grano en reversa
+    GrainInfo grainInfo (int i) const
+    {
+        const auto& g = infos[(size_t) i];
+        return { g.x.load (std::memory_order_relaxed) >= 0.0f, g.x.load (std::memory_order_relaxed),
+                 g.w.load (std::memory_order_relaxed), g.semis.load (std::memory_order_relaxed),
+                 g.pan.load (std::memory_order_relaxed), g.prog.load (std::memory_order_relaxed) };
+    }
+    float effectivePosition() const { return effPos.load (std::memory_order_relaxed); }
     int spawnCount() const     { return spawned.load(); }
     int activeCount() const;
 
@@ -58,7 +66,10 @@ private:
     juce::AudioBuffer<float> ring;
     std::unique_ptr<std::atomic<float>[]> bins;
     std::array<GrainVoice, maxGrains> grains;
-    std::array<std::atomic<float>, maxGrains> markers;
+    struct AtomicInfo { std::atomic<float> x { -1.0f }, w { 0.0f }, semis { 0.0f }, pan { 0.0f }, prog { 0.0f }; };
+    std::array<AtomicInfo, maxGrains> infos;
+    std::atomic<float> effPos { 0.85f };
+    double scanPos = 0.0;
     std::atomic<int> spawned { 0 }, uiHead { 0 }, uiWindow { 1 };
 
     WindowTable window;

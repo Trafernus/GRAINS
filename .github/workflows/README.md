@@ -1,5 +1,14 @@
 # Haunted Grains (VST3 / AU / Standalone)
 
+## Novedades v0.3
+- Interfaz nueva en español con tres pestañas: Tocar, Sonido y Modulación.
+- La pantalla muestra cómo nacen los granos: ancho = tamaño, altura = tono, color = paneo, banda = dispersión. Se edita con el mouse (clic: posición, Shift+arrastrar: región de freeze).
+- Ayuda "¿Cómo funciona?" en el botón `?` (se abre sola la primera vez).
+- Los controles cambian según el modo (Textura muestra capas; Rítmico muestra división y disparo).
+- Auto Scan: mueve solo el punto de lectura por el buffer o por la región congelada.
+- Las perillas muestran el valor modulado en tiempo real.
+- Preset "Pad - Slow Scan".
+
 ## Novedades v0.2
 - 16 presets de fábrica, presets de usuario (Save) y botón Random.
 - Reverse, Probability, Octave Up y Grain Feedback (modulables en la matriz).
@@ -78,7 +87,7 @@ in -> Modulation (bloques de 32 muestras: macros + envolvente + LFO)
 | `output` | -24 … 12 | 0 |
 
 ### Modulación
-Cada parámetro continuo, desde `position` hasta `output` (32), tiene además:
+Cada parámetro continuo, desde `position` hasta `output` (33), tiene además:
 
 | Sufijo | Rango | Default |
 |---|---|---|
@@ -128,6 +137,6 @@ Manuales en el DAW:
 7. **Estado:** guarda, cierra y reabre el proyecto; prueba automatización de macros.
 8. **Rendimiento:** 44.1 y 96 kHz, buffers de 64 y 512.
 
-## Límites de esta v0.1
+## Límites
 - Cambiar el sample rate vacía el buffer.
 - El audio del buffer y del freeze no se guarda con el proyecto.

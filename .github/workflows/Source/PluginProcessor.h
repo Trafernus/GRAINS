@@ -34,6 +34,7 @@ public:
     juce::AudioProcessorValueTreeState state;
     GranularEngine engine;
     std::atomic<float> level { 0.0f };
+    std::array<std::atomic<float>, Dest::count> modOut {}; // valores tras modulación, para la UI
 
 private:
     float raw (const std::atomic<float>* p) const { return p->load (std::memory_order_relaxed); }

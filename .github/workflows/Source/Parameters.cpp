@@ -16,6 +16,7 @@ juce::String Params::modId (int dest, const char* suffix)
 juce::AudioProcessorValueTreeState::ParameterLayout Params::createLayout()
 {
     using namespace juce;
+    auto U = [] (const char* s) { return String::fromUTF8 (s); };
     AudioProcessorValueTreeState::ParameterLayout layout;
 
     auto addFloat = [&] (const String& id, const String& name, NormalisableRange<float> range,
@@ -36,21 +37,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout Params::createLayout()
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, name, def));
     };
 
-    addChoice ("mode", "Mode", { "Classic", "Texture", "Rhythmic" }, 0);
+    addChoice ("mode", "Mode", { U ("Clásico"), "Textura", U ("Rítmico") }, 0);
     addFloat ("bufferSec", "Buffer", { 1.0f, 16.0f, 0.1f }, 4.0f, "s");
     addBool ("freeze", "Freeze", false);
     addFloat ("layers", "Layers", { 1.0f, 8.0f, 1.0f }, 3.0f);
     addChoice ("division", "Division", { "1/4D", "1/4", "1/4T", "1/8D", "1/8", "1/8T",
                                          "1/16D", "1/16", "1/16T", "1/32D", "1/32", "1/32T" }, 4);
-    addChoice ("trigger", "Trigger", { "Grid", "Transient" }, 0);
+    addChoice ("trigger", "Trigger", { "Rejilla", "Golpes" }, 0);
     addFloat ("transSens", "Sensitivity", { 0.0f, 1.0f }, 0.5f);
     addBool ("quantize", "Quantize", false);
-    addChoice ("scale", "Scale", { "Chromatic", "Major", "Minor", "Dorian", "Phrygian",
-                                   "Harmonic Min", "Major Pent", "Minor Pent" }, 0);
+    addChoice ("scale", "Scale", { U ("Cromática"), "Mayor", "Menor", U ("Dórica"), "Frigia",
+                                   U ("Menor armónica"), U ("Pentatónica mayor"), U ("Pentatónica menor") }, 0);
     addChoice ("root", "Root", { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0);
-    addChoice ("spatMode", "Trajectory", { "Static", "Sweep L-R", "Circular", "Random", "Ping-Pong" }, 0);
+    addChoice ("spatMode", "Trajectory", { "Fijo", "Barrido I-D", "Circular", "Aleatorio", "Ping-pong" }, 0);
 
-    addChoice ("filterType", "Filter Type", { "Low-pass", "High-pass", "Band-pass" }, 0);
+    addChoice ("filterType", "Filter Type", { "Pasa-bajos", "Pasa-altos", "Pasa-banda" }, 0);
     addBool ("filterOn", "Filter On", true);
     addBool ("delayOn", "Delay On", true);
     addBool ("delaySync", "Delay Sync", false);
@@ -93,7 +94,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Params::createLayout()
         addFloat (modId (d, "env"), n + " < Env", { -1.0f, 1.0f }, 0.0f);
         addFloat (modId (d, "lfoDepth"), n + " LFO Depth", { 0.0f, 1.0f }, 0.0f);
         addFloat (modId (d, "lfoRate"), n + " LFO Rate", { 0.01f, 20.0f, 0.0f, 0.35f }, 1.0f, "Hz");
-        addChoice (modId (d, "lfoShape"), n + " LFO Shape", { "Sine", "Triangle", "Saw", "Square", "S&H" }, 0);
+        addChoice (modId (d, "lfoShape"), n + " LFO Shape", { "Seno", U ("Triángulo"), "Diente", "Cuadrada", "S&H" }, 0);
     }
     return layout;
 }
