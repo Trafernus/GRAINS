@@ -35,7 +35,8 @@
  X(probability,  "Probability",    0,    1,     1,     0,    "",   "Probabilidad: con 0.5 la mitad de los granos se saltan, para un sonido más espaciado.") \
  X(octave,       "Octave Up",      0,    1,     0,     0,    "",   "Octava arriba: probabilidad de que un grano suba 12 semitonos (efecto shimmer).") \
  X(feedback,     "Grain Feedback", 0,    0.95f, 0,     0,    "",   "Realimentación: los granos vuelven a grabarse y generan más granos. Cuidado: alto = se acumula.") \
- X(scan,         "Auto Scan",      -1,   1,     0,     0,    "",   "Auto-escaneo: mueve solo el punto de lectura por el audio. 0 = quieto; negativo = hacia atrás.")
+ X(scan,         "Auto Scan",      -1,   1,     0,     0,    "",   "Auto-escaneo: mueve solo el punto de lectura por el audio. 0 = quieto; negativo = hacia atrás.") \
+ X(width,        "Stereo Width",   0,    2,     1,     0,    "x",  "Anchura estéreo de la salida: 0 = mono, 1 = normal, 2 = muy ancho.")
 
 namespace Dest
 {

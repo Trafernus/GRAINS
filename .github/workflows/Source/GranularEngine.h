@@ -81,7 +81,7 @@ private:
     bool wasFrozen = false;
     float writeRamp = 1.0f, runningPeak = 0.0f;
 
-    float lastOut[2] {};
+    float lastOut[2] {}, fbLp[2] {}, fbHp[2] {}, dc[2] {};
     float fastEnv = 0, slowEnv = 0;
     std::array<long long, 16> onsets {};
     int onsetCount = 0, onsetWrite = 0;

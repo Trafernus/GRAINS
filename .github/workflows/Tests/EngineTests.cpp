@@ -64,9 +64,57 @@ static double run (GranularProcessor& p, double sr, int block, double seconds, b
     return std::sqrt (sum / juce::jmax (1, count));
 }
 
-int main (int argc, char**)
+// Señal de calibración: acordes "pluck" estéreo cada 0.6 s con algo de ruido
+static void runCalibration (GranularProcessor& p, double sr, int block, double seconds, double& inRms, double& outRms)
+{
+    juce::AudioBuffer<float> b (2, block); juce::MidiBuffer midi; FakeHead head; p.setPlayHead (&head);
+    juce::Random rnd (7);
+    double sIn = 0, sOut = 0; long long cnt = 0, t = 0;
+    const int blocks = (int) (seconds * sr / block);
+    static const double notes[] = { 220.0, 277.18, 329.63, 440.0 };
+    for (int k = 0; k < blocks; ++k)
+    {
+        for (int i = 0; i < block; ++i, ++t)
+        {
+            const double tt = (double) (t % (long long) (0.6 * sr)) / sr;
+            const double env = std::exp (-tt * 4.0);
+            double v = 0;
+            for (int n = 0; n < 4; ++n) v += std::sin (juce::MathConstants<double>::twoPi * notes[n] * (double) t / sr) / (double) (n + 1);
+            v = 0.25 * v * env + 0.01 * (rnd.nextDouble() - 0.5);
+            b.setSample (0, i, (float) v); b.setSample (1, i, (float) (v * 0.9));
+        }
+        const bool measure = k >= blocks - (int) (3.0 * sr / block);
+        if (measure) for (int i = 0; i < block; ++i) sIn += (double) b.getSample (0, i) * b.getSample (0, i);
+        p.processBlock (b, midi);
+        head.ppq += block * 2.0 / sr;
+        if (measure) { for (int i = 0; i < block; ++i) sOut += (double) b.getSample (0, i) * b.getSample (0, i); cnt += block; }
+    }
+    inRms = std::sqrt (sIn / (double) cnt); outRms = std::sqrt (sOut / (double) cnt);
+}
+
+int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+
+    if (argc > 1 && juce::String (argv[1]) == "calibrate")
+    {
+        std::printf ("#pragma once\n// Generado por la herramienta de calibracion (EngineTests calibrate). No editar a mano.\n");
+        std::printf ("inline constexpr int presetLevelCount = %d;\ninline const float presetLevels[] = {\n", (int) Presets::factory().size());
+        for (int i = 0; i < (int) Presets::factory().size(); ++i)
+        {
+            double inR = 0, outR = 0;
+            for (int rep = 0; rep < 3; ++rep) // promedia para atenuar el azar de los granos
+            {
+                GranularProcessor p; p.prepareToPlay (48000, 256);
+                Presets::loadFactory (p.state, i);
+                double a, b; runCalibration (p, 48000, 256, 9.0, a, b); inR += a; outR += b;
+            }
+            const double dB = juce::jlimit (-12.0, 9.0, 20.0 * std::log10 (inR / juce::jmax (1.0e-6, outR)));
+            std::printf ("    %.1ff, // %s\n", i == 0 ? 0.0 : std::round (dB * 2.0) / 2.0, Presets::factory()[(size_t) i].name);
+        }
+        std::printf ("};\n");
+        return 0;
+    }
 
     check (Quantizer::quantize (1.0f, 1, 0) == 0.0f || Quantizer::quantize (1.0f, 1, 0) == 2.0f, "Major: 1 st se ajusta a 0 o 2");
     check (Quantizer::quantize (3.6f, 2, 0) == 3.0f, "Minor: 3.6 -> 3");
@@ -184,6 +232,39 @@ int main (int argc, char**)
         int active = 0;
         for (int i = 0; i < GranularEngine::maxGrains; ++i) active += p.engine.grainInfo (i).active ? 1 : 0;
         check (active > 0, "la UI recibe datos de granos activos");
+    }
+
+    {   // Reverb: las tres variantes son estables y la cola se extingue
+        for (int type : { 0, 2, 3 })
+        {
+            GranularProcessor p; p.prepareToPlay (48000, 256);
+            set (p, "fx3Type", (float) type); set (p, "fx3Mix", 1.0f); set (p, "fx3Amount", 0.6f); set (p, "mix", 1.0f);
+            run (p, 48000, 256, 0.5, true);
+            const double tailEarly = run (p, 48000, 256, 1.5, false);
+            const double tailLate = run (p, 48000, 256, 14.0, false);
+            std::printf ("      reverb tipo %d: cola 1.5 s=%.5f, 14 s=%.7f\n", type, tailEarly, tailLate);
+            check (tailEarly > 0.0003 && tailLate >= 0.0 && tailLate < tailEarly * 0.05, "reverb: produce cola y decae");
+        }
+    }
+
+    {   // Delay ping-pong y drive: sin NaN, y el limitador nunca pasa de 0 dBFS
+        GranularProcessor p; p.prepareToPlay (48000, 256);
+        set (p, "delayPing", 1.0f); set (p, "delayMix", 0.8f); set (p, "delayFb", 0.9f);
+        set (p, "fx3Type", 1.0f); set (p, "fx3Mix", 0.7f); set (p, "fx3Amount", 1.0f);
+        set (p, "output", 12.0f); set (p, "mix", 0.5f);
+        check (run (p, 48000, 256, 6.0, true) >= 0, "delay ping-pong + drive estables");
+
+        GranularProcessor q; q.prepareToPlay (48000, 256);
+        set (q, "mix", 0.0f); set (q, "output", 12.0f);
+        juce::AudioBuffer<float> b (2, 256); juce::MidiBuffer midi; float pk = 0; double ph = 0;
+        for (int k = 0; k < 400; ++k)
+        {
+            for (int i = 0; i < 256; ++i, ph += 220.0 / 48000.0) for (int c = 0; c < 2; ++c) b.setSample (c, i, 0.95f * (float) std::sin (ph * 6.2831853));
+            q.processBlock (b, midi);
+            pk = juce::jmax (pk, b.getMagnitude (0, 256));
+        }
+        std::printf ("      pico con +12 dB de salida: %.4f\n", pk);
+        check (pk <= 1.0001f && pk > 0.9f, "limitador suave: nunca supera 0 dBFS");
     }
 
     std::printf ("      mallocs en processBlock: %d\n", allocations.load());

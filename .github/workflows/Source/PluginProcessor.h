@@ -19,6 +19,7 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
+    juce::AudioProcessorParameter* getBypassParameter() const override;
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
@@ -33,6 +34,8 @@ public:
 
     juce::AudioProcessorValueTreeState state;
     GranularEngine engine;
+    juce::ValueTree abSlot[2];   // comparación A/B (dura mientras el proyecto está abierto)
+    int abActive = 0;
     std::atomic<float> level { 0.0f };
     std::array<std::atomic<float>, Dest::count> modOut {}; // valores tras modulación, para la UI
 
@@ -42,8 +45,18 @@ private:
     double hostRate = 44100.0;
     Modulation mod;
     EffectsChain fx;
-    juce::SmoothedValue<float> mix, gain;
+    juce::SmoothedValue<float> mix, gain, bypassGain;
+
+    // Limitador suave: transparente por debajo de -2 dBFS, nunca pasa de 0 dBFS
+    static float softLimit (float x)
+    {
+        constexpr float t = 0.8f;
+        const float a = std::abs (x);
+        if (a <= t) return x;
+        const float y = t + (1.0f - t) * std::tanh ((a - t) / (1.0f - t));
+        return x < 0 ? -y : y;
+    }
 
     std::atomic<float> *mode, *bufferSec, *freeze, *layers, *division, *trigger, *sens,
-        *quantize, *scale, *root, *spatMode, *filterType, *filterOn, *delayOn, *fx3Type, *fx3On, *delaySync, *delayDiv;
+        *quantize, *scale, *root, *spatMode, *filterType, *filterOn, *delayOn, *fx3Type, *fx3On, *delaySync, *delayDiv, *delayPing, *bypass;
 };

@@ -1,5 +1,12 @@
 # Haunted Grains (VST3 / AU / Standalone)
 
+## Novedades v0.4
+- Interfaz de una sola pantalla: visor de granos grande, macros y salida a la derecha, módulos de sonido y efectos debajo. La pestaña Modulación queda aparte.
+- Sonido más profesional: reverb nueva de 8 líneas (Hall, Plate, Room), delay con ping-pong y repeticiones filtradas, drive sin aliasing, supermuestreo en granos que suben de tono, bloqueo de continua y limitador suave de salida.
+- Mezcla de potencia constante, anchura estéreo y bypass.
+- 69 presets en 9 categorías (Pads, Texturas, Voces, Ritmo, Urban, Bajo, FX, Lo-Fi, Ambient), con el volumen calibrado para que todos suenen parejo.
+- Selector de presets por categorías y botón A/B para comparar.
+
 ## Novedades v0.3
 - Interfaz nueva en español con tres pestañas: Tocar, Sonido y Modulación.
 - La pantalla muestra cómo nacen los granos: ancho = tamaño, altura = tono, color = paneo, banda = dispersión. Se edita con el mouse (clic: posición, Shift+arrastrar: región de freeze).
@@ -87,7 +94,7 @@ in -> Modulation (bloques de 32 muestras: macros + envolvente + LFO)
 | `output` | -24 … 12 | 0 |
 
 ### Modulación
-Cada parámetro continuo, desde `position` hasta `output` (33), tiene además:
+Cada parámetro continuo, desde `position` hasta `output` (34), tiene además:
 
 | Sufijo | Rango | Default |
 |---|---|---|

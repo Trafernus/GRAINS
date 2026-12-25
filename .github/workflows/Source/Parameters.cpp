@@ -25,8 +25,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout Params::createLayout()
         layout.add (std::make_unique<AudioParameterFloat> (
             ParameterID { id, 1 }, name, range, def,
             AudioParameterFloatAttributes().withStringFromValueFunction (
-                [unit] (float v, int) { return String (v, std::abs (v) >= 100 ? 0 : 2) + " " + unit; })
-                .withValueFromStringFunction ([] (const String& s) { return s.getFloatValue(); })));
+                [unit] (float v, int)
+                {   // frecuencias largas en kHz: "20 kHz" cabe mejor en una perilla pequeña
+                    if (unit == "Hz" && v >= 1000.0f) return String (v / 1000.0f, v < 10000.0f ? 1 : 0) + " kHz";
+                    return String (v, std::abs (v) >= 100 ? 0 : 2) + " " + unit;
+                })
+                .withValueFromStringFunction ([] (const String& s) { return s.containsIgnoreCase ("k") ? s.getFloatValue() * 1000.0f : s.getFloatValue(); })));
     };
     auto addChoice = [&] (const String& id, const String& name, StringArray items, int def)
     {
@@ -57,7 +61,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout Params::createLayout()
     addBool ("delaySync", "Delay Sync", false);
     addChoice ("delayDiv", "Delay Div", { "1/4D", "1/4", "1/4T", "1/8D", "1/8", "1/8T",
                                           "1/16D", "1/16", "1/16T", "1/32D", "1/32", "1/32T" }, 3);
-    addChoice ("fx3Type", "FX3 Type", { "Reverb", "Drive" }, 0);
+    addChoice ("fx3Type", "FX3 Type", { "Hall", "Drive", "Plate", "Room" }, 0);
+    addBool ("delayPing", "Ping-Pong", false);
+    addBool ("bypass", "Bypass", false);
     addBool ("fx3On", "FX3 On", true);
 
     addFloat ("envAttack", "Env Attack", { 1.0f, 500.0f, 0.0f, 0.4f }, 10.0f, "ms");

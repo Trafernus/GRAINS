@@ -6,7 +6,7 @@ void GranularEngine::prepare (double sampleRate)
     // 16 s visibles + 8 s de margen; múltiplo de binSize
     capacity = ((int) (sr * (maxBufferSec + 8.0f)) / binSize) * binSize;
     numBins = capacity / binSize;
-    ring.setSize (2, capacity);
+    ring.setSize (2, capacity + RingView::guard);
     bins.reset (new std::atomic<float>[(size_t) numBins]);
     reset();
 }
@@ -23,6 +23,7 @@ void GranularEngine::reset()
     fastEnv = slowEnv = 0; onsetCount = onsetWrite = 0;
     spawned = 0;
     lastOut[0] = lastOut[1] = 0;
+    for (int c = 0; c < 2; ++c) fbLp[c] = fbHp[c] = dc[c] = 0.0f;
     spatial.reset();
 }
 
@@ -60,6 +61,7 @@ void GranularEngine::process (const float* inL, const float* inR, float* outL, f
     float* ringL = ring.getWritePointer (0);
     float* ringR = ring.getWritePointer (1);
     const RingView view { { ringL, ringR }, capacity };
+    const float fbA = 1.0f - std::exp (-6.2831853f * 7000.0f / (float) sr);
     const float fastCoef = (float) std::exp (-1.0 / (0.002 * sr));
     const float slowCoef = (float) std::exp (-1.0 / (0.08 * sr));
     const float ratio = 4.0f - 2.7f * p.transientSens;
@@ -72,9 +74,17 @@ void GranularEngine::process (const float* inL, const float* inR, float* outL, f
         if (! p.freeze)
         {
             writeRamp = juce::jmin (1.0f, writeRamp + 1.0f / 512.0f);
-            // tanh limita la realimentación para que no se dispare
-            ringL[head] += writeRamp * (l + p.feedback * std::tanh (lastOut[0]) - ringL[head]);
-            ringR[head] += writeRamp * (r + p.feedback * std::tanh (lastOut[1]) - ringR[head]);
+            // Realimentación filtrada (sin graves ni agudos extremos) y saturada suave
+            float fbv[2];
+            for (int c = 0; c < 2; ++c)
+            {
+                fbLp[c] += fbA * (lastOut[c] - fbLp[c]);
+                fbHp[c] += 0.003f * (fbLp[c] - fbHp[c]);
+                fbv[c] = std::tanh (fbLp[c] - fbHp[c]);
+            }
+            ringL[head] += writeRamp * (l + p.feedback * fbv[0] - ringL[head]);
+            ringR[head] += writeRamp * (r + p.feedback * fbv[1] - ringR[head]);
+            if (head < RingView::guard) { ringL[capacity + head] = ringL[head]; ringR[capacity + head] = ringR[head]; }
 
             if (head % binSize == 0) runningPeak = 0.0f;
             runningPeak = juce::jmax (runningPeak, std::abs (ringL[head]), std::abs (ringR[head]));
@@ -129,6 +139,11 @@ void GranularEngine::process (const float* inL, const float* inR, float* outL, f
         float sumL = 0.0f, sumR = 0.0f;
         for (auto& g : grains)
             if (g.active) g.process (view, window, sumL, sumR);
+
+        // Bloqueo de continua: un grano con DC provoca clics y empuja el limitador
+        dc[0] += 0.0004f * (sumL - dc[0]);
+        dc[1] += 0.0004f * (sumR - dc[1]);
+        sumL -= dc[0]; sumR -= dc[1];
 
         outL[i] = lastOut[0] = sumL;
         outR[i] = lastOut[1] = sumR;

@@ -14,6 +14,7 @@ GranularProcessor::GranularProcessor()
     filterType = get ("filterType"); filterOn = get ("filterOn"); delayOn = get ("delayOn");
     fx3Type = get ("fx3Type"); fx3On = get ("fx3On");
     delaySync = get ("delaySync"); delayDiv = get ("delayDiv");
+    delayPing = get ("delayPing"); bypass = get ("bypass");
 }
 
 bool GranularProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -32,6 +33,8 @@ void GranularProcessor::prepareToPlay (double sampleRate, int)
     fx.prepare (sampleRate, chunk);
     mix.reset (sampleRate, 0.02);
     gain.reset (sampleRate, 0.02);
+    bypassGain.reset (sampleRate, 0.03);
+    bypassGain.setCurrentAndTargetValue (raw (bypass) > 0.5f ? 0.0f : 1.0f);
     mix.setCurrentAndTargetValue (raw (state.getRawParameterValue ("mix")));
     gain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (raw (state.getRawParameterValue ("output"))));
 }
@@ -90,7 +93,7 @@ void GranularProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
         FxParams f;
         f.filterType = (int) raw (filterType);  f.fx3Type = (int) raw (fx3Type);
-        f.filterOn = raw (filterOn) > 0.5f;     f.delayOn = raw (delayOn) > 0.5f;  f.fx3On = raw (fx3On) > 0.5f;
+        f.filterOn = raw (filterOn) > 0.5f;     f.delayOn = raw (delayOn) > 0.5f; f.delayPing = raw (delayPing) > 0.5f;  f.fx3On = raw (fx3On) > 0.5f;
         f.cutoff = mod.get (Dest::cutoff);      f.reso = mod.get (Dest::reso);     f.filterMix = mod.get (Dest::filterMix);
         f.delayMs = mod.get (Dest::delayTime);  f.feedback = mod.get (Dest::delayFb); f.delayMix = mod.get (Dest::delayMix);
         f.amount = mod.get (Dest::fx3Amount);   f.tone = mod.get (Dest::fx3Tone);  f.fx3Mix = mod.get (Dest::fx3Mix);
@@ -102,15 +105,23 @@ void GranularProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             modOut[(size_t) d].store (mod.get ((Dest::ID) d), std::memory_order_relaxed);
 
         mix.setTargetValue (mod.get (Dest::mix));
+        bypassGain.setTargetValue (raw (bypass) > 0.5f ? 0.0f : 1.0f);
+        const float width = mod.get (Dest::width);
         gain.setTargetValue (juce::Decibels::decibelsToGain (mod.get (Dest::output)));
 
         float* outL = buffer.getWritePointer (0, start);
         float* outR = numOut > 1 ? buffer.getWritePointer (1, start) : nullptr;
         for (int i = 0; i < n; ++i)
         {
-            const float m = mix.getNextValue(), v = gain.getNextValue();
-            const float l = (inL[i] + m * (wetL[i] - inL[i])) * v;
-            const float r = (inR[i] + m * (wetR[i] - inR[i])) * v;
+            // Mezcla de potencia constante: sin hueco de volumen a mitad del dial
+            const float m = mix.getNextValue() * bypassGain.getNextValue(), v = gain.getNextValue();
+            const float gw = std::sin (m * juce::MathConstants<float>::halfPi);
+            const float gd = std::cos (m * juce::MathConstants<float>::halfPi);
+            float wl = wetL[i], wr = wetR[i];
+            const float mid = 0.5f * (wl + wr), side = 0.5f * (wl - wr) * width; // anchura solo del procesado
+            wl = mid + side; wr = mid - side;
+            const float l = softLimit ((inL[i] * gd + wl * gw) * v);
+            const float r = softLimit ((inR[i] * gd + wr * gw) * v);
             if (outR != nullptr) { outL[i] = l; outR[i] = r; }
             else                   outL[i] = 0.5f * (l + r);
             peak = juce::jmax (peak, std::abs (l), std::abs (r));
@@ -133,5 +144,7 @@ void GranularProcessor::setStateInformation (const void* data, int size)
 }
 
 
+
+juce::AudioProcessorParameter* GranularProcessor::getBypassParameter() const { return state.getParameter ("bypass"); }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new GranularProcessor(); }

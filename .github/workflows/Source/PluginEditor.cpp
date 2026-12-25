@@ -22,9 +22,10 @@ namespace
             { "mode", "Modo" }, { "bufferSec", "Memoria" }, { "freeze", "Congelar" }, { "layers", "Capas" },
             { "division", "División" }, { "trigger", "Disparo" }, { "transSens", "Sensibilidad" },
             { "quantize", "Cuantizar" }, { "scale", "Escala" }, { "root", "Nota base" },
-            { "spatMode", "Movimiento" }, { "filterType", "Tipo" }, { "delaySync", "Sync tempo" },
+            { "spatMode", "Movimiento" }, { "filterType", "Tipo" }, { "delaySync", "Sync" },
             { "delayDiv", "División" }, { "fx3Type", "Tipo" }, { "envAttack", "Ataque" },
             { "envRelease", "Caída" }, { "envGain", "Ganancia" },
+            { "width", "Anchura" }, { "delayPing", "Ping-pong" }, { "bypass", "Bypass" },
             { "macro1", "M1 Caos" }, { "macro2", "M2 Nube" }, { "macro3", "M3 Espacio" }, { "macro4", "M4 Oscuro" } };
         return m;
     }
@@ -57,6 +58,9 @@ namespace
             { "envAttack", "Qué tan rápido reacciona la envolvente a tu audio." },
             { "envRelease", "Qué tan lento cae la envolvente." },
             { "envGain", "Sensibilidad de la envolvente de entrada." },
+            { "fx3Type", "Hall y Plate: reverbs de sala y de placa. Room: espacio corto. Drive: saturación." },
+            { "delayPing", "Ping-pong: las repeticiones rebotan entre izquierda y derecha." },
+            { "bypass", "Desactiva el efecto (el sonido original pasa tal cual)." },
             { "macro1", "Caos: aumenta la dispersión de posición y de tono (mapeo inicial; cámbialo en Modulación)." },
             { "macro2", "Nube: granos más largos y más densos (mapeo inicial)." },
             { "macro3", "Espacio: más delay y reverb (mapeo inicial)." },
@@ -604,7 +608,6 @@ GranularEditor::GranularEditor (GranularProcessor& p)
     : AudioProcessorEditor (p), processor (p),
       cFiltro (new Card ("FILTRO", &p.state, "filterOn")), cDelay (new Card ("DELAY", &p.state, "delayOn")),
       cReverb (new Card ("REVERB / DRIVE", &p.state, "fx3On")), cEnv (new Card ("ENVOLVENTE DE ENTRADA")),
-      cAvanzado (new Card (utf8 ("GRANOS AVANZADO"))),
       cloud (p), modeSegments (p.state, "mode"), matrix (p.state)
 {
     setLookAndFeel (&look);
@@ -614,17 +617,18 @@ GranularEditor::GranularEditor (GranularProcessor& p)
     // Orden de dibujo: tarjetas primero, controles encima
     for (auto* c : { &gGrano, &gTono, &gEspacio, &gCaracter, &gFuente, &gMacros, &gSalida })
         { content.addAndMakeVisible (c); playItems.push_back (c); }
-    for (auto* c : { cFiltro.get(), cDelay.get(), cReverb.get(), cEnv.get(), cAvanzado.get() })
-        { content.addAndMakeVisible (c); soundItems.push_back (c); }
+    for (auto* c : { cFiltro.get(), cDelay.get(), cReverb.get() })
+        { content.addAndMakeVisible (c); playItems.push_back (c); }
+    content.addAndMakeVisible (*cEnv); modItems.push_back (cEnv.get());
 
     // Cabecera
-    const char* tabNames[] = { "Tocar", "Sonido", "Modulación" };
-    for (int i = 0; i < 3; ++i)
+    const char* tabNames[] = { "Tocar", "Modulación" };
+    for (int i = 0; i < 2; ++i)
     {
         tabButtons[i].setButtonText (utf8 (tabNames[i]));
         tabButtons[i].setClickingTogglesState (true);
         tabButtons[i].setRadioGroupId (77);
-        tabButtons[i].setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 2 ? juce::Button::ConnectedOnRight : 0));
+        tabButtons[i].setConnectedEdges ((i > 0 ? juce::Button::ConnectedOnLeft : 0) | (i < 1 ? juce::Button::ConnectedOnRight : 0));
         tabButtons[i].onClick = [this, i] { setTab ((Tab) i); };
         content.addAndMakeVisible (tabButtons[i]);
     }
@@ -632,16 +636,27 @@ GranularEditor::GranularEditor (GranularProcessor& p)
     helpButton.setTooltip (utf8 ("Cómo funciona"));
     content.addAndMakeVisible (helpButton);
 
+    bypassButton.getProperties().set ("big", true);
+    bypassButton.setTooltip (utf8 ("Bypass: el sonido original pasa sin procesar"));
+    bypassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.state, "bypass", bypassButton);
+    content.addAndMakeVisible (bypassButton);
+    abButton.setTooltip (utf8 ("A/B: guarda tus ajustes actuales y salta a otra versión para comparar"));
+    abButton.onClick = [this]
+    {
+        auto& pr = processor;
+        pr.abSlot[pr.abActive] = pr.state.copyState();
+        pr.abActive = 1 - pr.abActive;
+        if (pr.abSlot[pr.abActive].isValid()) pr.state.replaceState (pr.abSlot[pr.abActive].createCopy());
+        abButton.setButtonText (pr.abActive == 0 ? "A" : "B");
+        refreshPresets();
+    };
+    content.addAndMakeVisible (abButton);
+
     presetBox.setTextWhenNothingSelected ("Preset");
     presetBox.onChange = [this] { choosePreset(); };
     content.addAndMakeVisible (presetBox);
-    auto step = [this] (int delta)
-    {
-        const int n = presetBox.getNumItems();
-        presetBox.setSelectedItemIndex ((juce::jmax (0, presetBox.getSelectedItemIndex()) + delta + n) % n);
-    };
-    prevButton.onClick = [step] { step (-1); };
-    nextButton.onClick = [step] { step (1); };
+    prevButton.onClick = [this] { stepPreset (-1); };
+    nextButton.onClick = [this] { stepPreset (1); };
     saveButton.onClick = [this] { savePreset(); };
     randomButton.onClick = [this]
     {
@@ -678,23 +693,16 @@ GranularEditor::GranularEditor (GranularProcessor& p)
                       "spatMode", "spatRate", "spatDepth", "sprayPan",
                       "reverse", "probability", "octave", "feedback",
                       "bufferSec", "scan", "layers", "detune", "layerOffset", "division", "trigger", "transSens",
-                      "macro1", "macro2", "macro3", "macro4", "mix", "output" })
+                      "macro1", "macro2", "macro3", "macro4", "mix", "output", "width",
+                      "fine", "grainGain", "pan", "delayPing",
+                      "filterType", "cutoff", "reso", "filterMix",
+                      "delayTime", "delayFb", "delayMix", "delaySync", "delayDiv",
+                      "fx3Type", "fx3Amount", "fx3Tone", "fx3Mix" })
         playItems.push_back (knob (id));
 
-    // Controles de "Sonido"
-    for (auto* id : { "filterType", "cutoff", "reso", "filterMix",
-                      "delayTime", "delayFb", "delayMix", "delaySync", "delayDiv",
-                      "fx3Type", "fx3Amount", "fx3Tone", "fx3Mix",
-                      "envAttack", "envRelease", "envGain",
-                      "fine", "grainGain", "pan", "freezeStart", "freezeEnd" })
-        soundItems.push_back (knob (id));
-
-    soundNote.setText (utf8 ("Cualquier perilla se puede mover con Macros, con la envolvente de tu audio o con un LFO: eso se configura en la pestaña Modulación. "
-                             "Una línea cian sobre una perilla muestra su valor modulado en tiempo real."), juce::dontSendNotification);
-    soundNote.setFont (juce::Font (juce::FontOptions (12.0f)));
-    soundNote.setColour (juce::Label::textColourId, Theme::muted);
-    content.addAndMakeVisible (soundNote);
-    soundItems.push_back (&soundNote);
+    // Controles de la pestaña Modulación
+    for (auto* id : { "envAttack", "envRelease", "envGain" })
+        modItems.push_back (knob (id));
 
     viewport.setViewedComponent (&matrix, false);
     viewport.setScrollBarsShown (true, false);
@@ -714,10 +722,14 @@ GranularEditor::GranularEditor (GranularProcessor& p)
     help.setVisible (! (bool) processor.state.state.getProperty ("helpSeen", false));
 
     setResizable (true, true);
-    setResizeLimits (700, 490, 1600, 1120);
+    setResizeLimits (860, 538, 1920, 1200);
     getConstrainer()->setFixedAspectRatio ((double) W / H);
     setSize (W, H);
     byId["root"]->customWeight = 1.3f;
+    byId["delayPing"]->customWeight = 1.9f;
+    byId["delaySync"]->customWeight = 1.7f;
+    byId["quantize"]->customWeight = 2.1f;
+    byId["filterType"]->customWeight = 1.6f;
     layoutAll();
     setTab (Play);
     startTimerHz (30);
@@ -754,38 +766,43 @@ void GranularEditor::layoutAll()
     lastSync = processor.state.getRawParameterValue ("delaySync")->load() > 0.5f;
 
     // Cabecera
-    for (int i = 0; i < 3; ++i) tabButtons[i].setBounds (270 + i * 104, 9, 104, 30);
-    meterArea = { 610, 20, 300, 8 };
-    helpButton.setBounds (950, 9, 34, 30);
+    for (int i = 0; i < 2; ++i) tabButtons[i].setBounds (430 + i * 120, 9, 120, 30);
+    meterArea = { 760, 20, 330, 8 };
+    abButton.setBounds (1104, 9, 40, 30);
+    bypassButton.setBounds (1152, 9, 74, 30);
+    helpButton.setBounds (1234, 9, 34, 30);
     prevButton.setBounds (16, 50, 30, 28);
-    presetBox.setBounds (50, 50, 300, 28);
-    nextButton.setBounds (354, 50, 30, 28);
-    saveButton.setBounds (396, 50, 84, 28);
-    randomButton.setBounds (488, 50, 96, 28);
+    presetBox.setBounds (50, 50, 330, 28);
+    nextButton.setBounds (384, 50, 30, 28);
+    saveButton.setBounds (426, 50, 84, 28);
+    randomButton.setBounds (518, 50, 96, 28);
 
-    // Tocar
-    cloud.setBounds (16, 88, 968, 262);
+    // Pantalla principal (modo Fragments): visor grande a la izquierda, macros y salida a la derecha
+    cloud.setBounds (16, 88, 860, 320);
     help.setBounds (cloud.getBounds());
-    modeSegments.setBounds (16, 358, 330, 36);
-    modeDescription.setBounds (360, 358, 470, 36);
-    freezeButton.setBounds (840, 358, 144, 36);
+    modeSegments.setBounds (16, 416, 330, 36);
+    modeDescription.setBounds (358, 416, 372, 36);
+    freezeButton.setBounds (732, 416, 144, 36);
+    gMacros.setBounds (888, 88, 376, 150);
+    gSalida.setBounds (888, 246, 376, 162);
 
-    gGrano.setBounds (16, 402, 250, 132);
-    gTono.setBounds (274, 402, 400, 132);
-    gEspacio.setBounds (682, 402, 302, 132);
-    gCaracter.setBounds (16, 542, 224, 132);
-    gFuente.setBounds (248, 542, 360, 132);
-    gMacros.setBounds (616, 542, 224, 132);
-    gSalida.setBounds (848, 542, 136, 132);
-
-    layoutCard (gGrano,    { byId["size"], byId["density"], byId["shape"], byId["sprayPos"] });
-    layoutCard (gTono,     { byId["coarse"], byId["sprayPitch"], byId["quantize"], byId["scale"], byId["root"] });
-    layoutCard (gEspacio,  { byId["spatMode"], byId["spatRate"], byId["spatDepth"], byId["sprayPan"] });
+    // Fila de módulos
+    gGrano.setBounds (16, 460, 276, 150);
+    gTono.setBounds (300, 460, 400, 150);
+    gEspacio.setBounds (708, 460, 320, 150);
+    gCaracter.setBounds (1036, 460, 228, 150);
+    layoutCard (gGrano,    { byId["size"], byId["density"], byId["shape"], byId["sprayPos"], byId["grainGain"] });
+    layoutCard (gTono,     { byId["coarse"], byId["fine"], byId["sprayPitch"], byId["quantize"], byId["scale"], byId["root"] });
+    layoutCard (gEspacio,  { byId["spatMode"], byId["spatRate"], byId["spatDepth"], byId["sprayPan"], byId["pan"] });
     layoutCard (gCaracter, { byId["reverse"], byId["probability"], byId["octave"], byId["feedback"] });
     layoutCard (gMacros,   { byId["macro1"], byId["macro2"], byId["macro3"], byId["macro4"] });
-    layoutCard (gSalida,   { byId["mix"], byId["output"] });
+    layoutCard (gSalida,   { byId["mix"], byId["output"], byId["width"] });
 
-    // "Fuente" muestra solo lo que usa el modo actual
+    // Fila de efectos. "Fuente" muestra solo lo que usa el modo actual
+    gFuente.setBounds (16, 618, 330, 166);
+    cFiltro->setBounds (354, 618, 240, 166);
+    cDelay->setBounds (602, 618, 392, 166);
+    cReverb->setBounds (1002, 618, 262, 166);
     const char* texture[] = { "layers", "detune", "layerOffset" };
     const char* rhythmic[] = { "division", "trigger", "transSens" };
     for (auto* id : texture)  byId[id]->setVisible (tab == Play && mode == 1);
@@ -799,36 +816,29 @@ void GranularEditor::layoutAll()
         "Rítmico: los granos se disparan con el tempo del proyecto o en cada golpe del audio." };
     modeDescription.setText (utf8 (desc[juce::jlimit (0, 2, mode)]), juce::dontSendNotification);
 
-    // Sonido
-    cFiltro->setBounds (16, 88, 280, 210);
-    cDelay->setBounds (304, 88, 380, 210);
-    cReverb->setBounds (692, 88, 292, 210);
-    cEnv->setBounds (16, 306, 240, 210);
-    cAvanzado->setBounds (264, 306, 720, 210);
-    soundNote.setBounds (16, 530, 968, 40);
     // Con Sync tempo el delay usa la división; sin él, el tiempo en ms
-    byId["delayTime"]->setVisible (tab == Sound && ! lastSync);
-    byId["delayDiv"]->setVisible (tab == Sound && lastSync);
+    byId["delayTime"]->setVisible (tab == Play && ! lastSync);
+    byId["delayDiv"]->setVisible (tab == Play && lastSync);
     layoutCard (*cFiltro,  { byId["filterType"], byId["cutoff"], byId["reso"], byId["filterMix"] });
-    layoutCard (*cDelay,   { byId["delayTime"], byId["delayFb"], byId["delayMix"], byId["delaySync"], byId["delayDiv"] });
+    layoutCard (*cDelay,   { byId["delayTime"], byId["delayDiv"], byId["delayFb"], byId["delayMix"], byId["delaySync"], byId["delayPing"] });
     layoutCard (*cReverb,  { byId["fx3Type"], byId["fx3Amount"], byId["fx3Tone"], byId["fx3Mix"] });
-    layoutCard (*cEnv,     { byId["envAttack"], byId["envRelease"], byId["envGain"] });
-    layoutCard (*cAvanzado, { byId["fine"], byId["grainGain"], byId["pan"], byId["freezeStart"], byId["freezeEnd"] });
 
-    // Modulación
-    viewport.setBounds (16, 88, 968, 596);
-    matrix.setSize (968 - viewport.getScrollBarThickness(), ModMatrix::headerH + Dest::count * ModMatrix::rowH);
+    // Modulación: envolvente arriba, matriz debajo
+    cEnv->setBounds (16, 88, 420, 130);
+    layoutCard (*cEnv, { byId["envAttack"], byId["envRelease"], byId["envGain"] });
+    viewport.setBounds (16, 226, 1248, 558);
+    matrix.setSize (1248 - viewport.getScrollBarThickness(), ModMatrix::headerH + Dest::count * ModMatrix::rowH);
 }
 
 void GranularEditor::setTab (Tab t)
 {
     tab = t;
-    for (auto* c : playItems)  c->setVisible (t == Play);
-    for (auto* c : soundItems) c->setVisible (t == Sound);
+    for (auto* c : playItems) c->setVisible (t == Play);
+    for (auto* c : modItems)  c->setVisible (t == Mod);
     viewport.setVisible (t == Mod);
     if (t != Play) help.setVisible (false);
     layoutAll();
-    for (int i = 0; i < 3; ++i) tabButtons[i].setToggleState (i == (int) t, juce::dontSendNotification);
+    for (int i = 0; i < 2; ++i) tabButtons[i].setToggleState (i == (int) t, juce::dontSendNotification);
     content.repaint();
 }
 
@@ -882,22 +892,49 @@ void GranularEditor::timerCallback()
     }
 }
 
+int GranularEditor::presetIdFor (const juce::String& name) const
+{
+    int id = 1;
+    for (auto& p : Presets::factory()) { if (name == p.name) return id; ++id; }
+    for (int i = 0; i < userPresets.size(); ++i)
+        if (name == userPresets[i].getFileNameWithoutExtension()) return 1000 + i;
+    return 0;
+}
+
 void GranularEditor::refreshPresets()
 {
     presetBox.clear (juce::dontSendNotification);
+    auto* root = presetBox.getRootMenu();
+
+    // Presets de fábrica agrupados por categoría
+    juce::String category;
+    juce::PopupMenu sub;
     int id = 1;
-    for (auto& p : Presets::factory()) presetBox.addItem (p.name, id++);
+    for (auto& p : Presets::factory())
+    {
+        if (juce::String (p.category) == "Init") { root->addItem (id++, p.name); continue; }
+        if (category != p.category)
+        {
+            if (category.isNotEmpty()) root->addSubMenu (category, sub);
+            sub = juce::PopupMenu();
+            category = p.category;
+        }
+        sub.addItem (id++, p.name);
+    }
+    if (category.isNotEmpty()) root->addSubMenu (category, sub);
 
     userPresets = Presets::userFolder().findChildFiles (juce::File::findFiles, false, "*.xml");
     userPresets.sort();
-    if (! userPresets.isEmpty()) presetBox.addSeparator();
-    for (int i = 0; i < userPresets.size(); ++i)
-        presetBox.addItem (userPresets[i].getFileNameWithoutExtension(), 1000 + i);
+    if (! userPresets.isEmpty())
+    {
+        juce::PopupMenu user;
+        for (int i = 0; i < userPresets.size(); ++i)
+            user.addItem (1000 + i, userPresets[i].getFileNameWithoutExtension());
+        root->addSubMenu ("Usuario", user);
+    }
 
-    const auto current = processor.state.state.getProperty ("presetName").toString();
-    for (int i = 0; i < presetBox.getNumItems(); ++i)
-        if (presetBox.getItemText (i) == current)
-            presetBox.setSelectedItemIndex (i, juce::dontSendNotification);
+    const int current = presetIdFor (processor.state.state.getProperty ("presetName").toString());
+    if (current > 0) presetBox.setSelectedId (current, juce::dontSendNotification);
 }
 
 void GranularEditor::choosePreset()
@@ -905,6 +942,17 @@ void GranularEditor::choosePreset()
     const int id = presetBox.getSelectedId();
     if (id >= 1000)  Presets::load (processor.state, userPresets[id - 1000]);
     else if (id > 0) Presets::loadFactory (processor.state, id - 1);
+}
+
+void GranularEditor::stepPreset (int delta)
+{
+    std::vector<int> ids;
+    for (int i = 0; i < (int) Presets::factory().size(); ++i) ids.push_back (i + 1);
+    for (int i = 0; i < userPresets.size(); ++i) ids.push_back (1000 + i);
+    const auto it = std::find (ids.begin(), ids.end(), presetBox.getSelectedId());
+    int pos = it == ids.end() ? (delta > 0 ? -1 : 0) : (int) (it - ids.begin());
+    pos = (pos + delta + (int) ids.size()) % (int) ids.size();
+    presetBox.setSelectedId (ids[(size_t) pos], juce::sendNotification);
 }
 
 void GranularEditor::savePreset()

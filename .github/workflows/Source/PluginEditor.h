@@ -112,12 +112,12 @@ private:
 class GranularEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    static constexpr int W = 1000, H = 700;
+    static constexpr int W = 1280, H = 800;
     explicit GranularEditor (GranularProcessor&);
     ~GranularEditor() override;
     void resized() override;
 private:
-    enum Tab { Play, Sound, Mod };
+    enum Tab { Play, Mod };
 
     void timerCallback() override;
     void paint (juce::Graphics& g) override { g.fillAll (Theme::bg); }
@@ -128,6 +128,8 @@ private:
     void refreshPresets();
     void choosePreset();
     void savePreset();
+    void stepPreset (int delta);
+    int presetIdFor (const juce::String& name) const;
     juce::String describe() const;
 
     struct Content : juce::Component { void paint (juce::Graphics&) override; GranularEditor* owner = nullptr; } content;
@@ -140,7 +142,10 @@ private:
     bool lastSync = false;
     float meter = 0.0f;
 
-    juce::TextButton tabButtons[3];
+    juce::TextButton tabButtons[2];
+    juce::TextButton abButton { "A" };
+    juce::ToggleButton bypassButton { "BYPASS" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;
     juce::TextButton helpButton { "?" };
     juce::ComboBox presetBox;
     juce::TextButton prevButton { "<" }, nextButton { ">" }, saveButton { "Guardar" }, randomButton { "Aleatorio" };
@@ -149,12 +154,12 @@ private:
 
     Card gGrano { "GRANOS" }, gTono { "TONO" }, gEspacio { "ESPACIO" }, gCaracter { juce::String::fromUTF8 ("CARÁCTER") },
          gFuente { "FUENTE" }, gMacros { "MACROS" }, gSalida { "SALIDA" };
-    std::unique_ptr<Card> cFiltro, cDelay, cReverb, cEnv, cAvanzado;
+    std::unique_ptr<Card> cFiltro, cDelay, cReverb, cEnv;
 
     CloudView cloud;
     HelpOverlay help;
     Segmented modeSegments;
-    juce::Label modeDescription, soundNote;
+    juce::Label modeDescription;
     juce::ToggleButton freezeButton { "CONGELAR" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> freezeAttachment;
 
@@ -163,6 +168,6 @@ private:
     ModMatrix matrix;
     juce::Viewport viewport;
     juce::Component playGroup, soundGroup; // solo para ordenar la visibilidad
-    std::vector<juce::Component*> playItems, soundItems;
+    std::vector<juce::Component*> playItems, modItems;
     juce::Rectangle<int> meterArea;
 };

@@ -1,9 +1,11 @@
 #pragma once
 #include <juce_audio_basics/juce_audio_basics.h>
 
-// Vista del buffer circular que leen los granos.
+// Vista del buffer circular que leen los granos. Cada canal tiene `guard`
+// muestras extra al final, copia del inicio, para leer sin módulo.
 struct RingView
 {
+    static constexpr int guard = 8;
     const float* ch[2];
     int size;
 
@@ -14,11 +16,9 @@ struct RingView
         while (pos >= size) pos -= size;
         const int i = (int) pos;
         const float f = (float) (pos - i);
-        const float* d = ch[c];
-        const float xm = d[i > 0 ? i - 1 : size - 1];
-        const float x0 = d[i];
-        const float x1 = d[(i + 1) % size];
-        const float x2 = d[(i + 2) % size];
+        int base = i - 1; if (base < 0) base += size;
+        const float* d = ch[c] + base;
+        const float xm = d[0], x0 = d[1], x1 = d[2], x2 = d[3];
         const float c1 = 0.5f * (x1 - xm);
         const float c2 = xm - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
         const float c3 = 0.5f * (x2 - xm) + 1.5f * (x0 - x1);
@@ -60,15 +60,26 @@ struct GrainVoice
         const float edge = juce::jmin (1.0f, juce::jmin (p, 1.0f - p) * invHalfAlpha);
         const float w = win.t[(int) (juce::jmax (0.0f, edge) * WindowTable::n)] * fade;
 
-        float l = ring.read (0, start + offset);
-        float r = ring.read (1, start + offset);
-
-        if (loopLen > 0.0 && offset < loopFade) // crossfade en la costura del bucle
+        // Si el grano sube de tono, lee varias sub-muestras y las promedia:
+        // así se evita el aliasing que haría sonar "digital" y áspero el resultado.
+        const double ar = std::abs (rate);
+        const int os = ar > 1.25 ? juce::jmin (8, (int) std::ceil (ar)) : 1;
+        const double sub = rate / os;
+        float l = 0.0f, r = 0.0f;
+        for (int k = 0; k < os; ++k)
         {
-            const float t = (float) (offset / loopFade);
-            l = l * t + ring.read (0, start + loopLen + offset) * (1.0f - t);
-            r = r * t + ring.read (1, start + loopLen + offset) * (1.0f - t);
+            double o = offset + sub * k;
+            if (loopLen > 0.0) { while (o >= loopLen) o -= loopLen; while (o < 0.0) o += loopLen; }
+            float sl = ring.read (0, start + o), sr = ring.read (1, start + o);
+            if (loopLen > 0.0 && o < loopFade) // crossfade en la costura del bucle
+            {
+                const float t = (float) (o / loopFade);
+                sl = sl * t + ring.read (0, start + loopLen + o) * (1.0f - t);
+                sr = sr * t + ring.read (1, start + loopLen + o) * (1.0f - t);
+            }
+            l += sl; r += sr;
         }
+        if (os > 1) { l /= (float) os; r /= (float) os; }
 
         outL += l * w * gainL;
         outR += r * w * gainR;
